@@ -327,7 +327,10 @@ export default function App() {
         });
         setSubscriptionPlan(result.plan);
         setNotice(result.message || 'Business account created.');
-        if (result.demo) {
+        if (result.pendingEmailConfirmation) {
+          setAuthMode('signin');
+          setAuthForm((previous) => ({ ...previous, password: '' }));
+        } else {
           setSignedIn(true);
         }
       } else {
@@ -335,9 +338,7 @@ export default function App() {
           email: authForm.email,
           password: authForm.password,
         });
-        if (result.plan) {
-          setSubscriptionPlan(result.plan);
-        }
+        setSubscriptionPlan(result.plan ?? 'gold');
         setNotice(result.message || 'Logged in successfully.');
         setSignedIn(true);
       }
@@ -354,6 +355,8 @@ export default function App() {
       const result = await signOutBusinessOwner();
       setNotice(result.message || 'Signed out.');
       setSignedIn(false);
+      setSubscriptionPlan('gold');
+      setTab('Overview');
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Sign out failed.';
       setNotice(message);

@@ -48,7 +48,7 @@ Apply the migrations in `supabase/migrations/` in order.
 - Sensitive mutations should be validated server-side in Supabase.
 
 ## Demo mode
-The app runs in demo mode by default, even if stale Supabase environment values are present. Sign-in and signup work locally without a live database. To opt in to Supabase authentication, set `VITE_DEMO_MODE=false` and provide valid configuration.
+The app runs in demo mode by default, even if stale Supabase environment values are present. Sign-in and signup work locally without a live database. To opt in to Supabase authentication, set `VITE_DEMO_MODE=false` and provide valid configuration. When email confirmation is enabled, confirm the signup email and then sign in to finish creating the business workspace.
 
 ## Speech-to-text
 Gold includes microphone dictation for supported text and numeric fields. Choose English or Kiswahili under Settings. Dictation requires a browser with the Web Speech API and microphone permission; audio may be processed by the browser's speech recognition service.
