@@ -1,7 +1,10 @@
 import { useMemo, useState } from 'react';
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { ArrowDownToLine, BarChart3, Boxes, CreditCard, FileText, LayoutDashboard, LogOut, Plus, Receipt, Settings, ShoppingCart, Trash2, TrendingUp, Truck } from 'lucide-react';
+import { ArrowDownToLine, BarChart3, Boxes, CreditCard, FileText, LayoutDashboard, LogOut, Plus, Receipt, Settings, ShoppingCart, Sparkles, Trash2, TrendingUp, Truck } from 'lucide-react';
 import type { Product, PurchaseItem, PurchaseRecord, SaleItem, SaleRecord } from './types';
+import type { PlanTier } from './lib/tenant';
+import SpeechTextInput, { type SpeechLanguage } from './components/SpeechTextInput';
+import AssistantPanel from './components/AssistantPanel';
 import { isSupabaseConfigured } from './lib/supabase';
 import { signInBusinessOwner, signOutBusinessOwner, signUpBusinessOwner } from './lib/tenant';
 
@@ -11,8 +14,13 @@ const CURRENCIES = {
 } as const;
 
 type CurrencyCode = keyof typeof CURRENCIES;
-type Plan = 'starter' | 'pro' | 'scale';
+type Plan = PlanTier;
 type BusinessStatus = 'Active' | 'Trial' | 'Paused';
+
+const PLAN_DETAILS: Record<Plan, { name: string; monthlyPrice: number; feature: string }> = {
+  gold: { name: 'Gold', monthlyPrice: 10000, feature: 'Speech-to-text dictation' },
+  tanzanite: { name: 'Tanzanite', monthlyPrice: 15000, feature: 'AI writing and business advice' },
+};
 
 type BusinessRecord = {
   id: string;
@@ -39,16 +47,73 @@ const initialSales: SaleRecord[] = [
 ];
 
 const initialBusinesses: BusinessRecord[] = [
-  { id: 'b1', name: 'Bora Mart', industry: 'Retail', ownerEmail: 'owner@boramart.co', plan: 'pro', status: 'Active', monthlyRevenue: 90000, users: 12 },
-  { id: 'b2', name: 'Mikono Hardware', industry: 'Hardware', ownerEmail: 'admin@mikonohardware.com', plan: 'scale', status: 'Active', monthlyRevenue: 145000, users: 18 },
-  { id: 'b3', name: 'Kiboko Pharmacy', industry: 'Pharmacy', ownerEmail: 'ops@kibokopharmacy.co.tz', plan: 'starter', status: 'Trial', monthlyRevenue: 35000, users: 4 },
+  { id: 'b1', name: 'Bora Mart', industry: 'Retail', ownerEmail: 'owner@boramart.co', plan: 'tanzanite', status: 'Active', monthlyRevenue: 90000, users: 12 },
+  { id: 'b2', name: 'Mikono Hardware', industry: 'Hardware', ownerEmail: 'admin@mikonohardware.com', plan: 'tanzanite', status: 'Active', monthlyRevenue: 145000, users: 18 },
+  { id: 'b3', name: 'Kiboko Pharmacy', industry: 'Pharmacy', ownerEmail: 'ops@kibokopharmacy.co.tz', plan: 'gold', status: 'Trial', monthlyRevenue: 35000, users: 4 },
 ];
 
-const planRevenueMap: Record<Plan, number> = {
-  starter: 25000,
-  pro: 70000,
-  scale: 150000,
+const planMonthlyPriceMap: Record<Plan, number> = {
+  gold: 10000,
+  tanzanite: 15000,
 };
+
+const englishNumberWords: Record<string, number> = {
+  zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9,
+  ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16,
+  seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20, thirty: 30, forty: 40, fifty: 50,
+  sixty: 60, seventy: 70, eighty: 80, ninety: 90, hundred: 100, thousand: 1000,
+};
+
+const swahiliNumberWords: Record<string, number> = {
+  sifuri: 0, moja: 1, mbili: 2, tatu: 3, nne: 4, tano: 5, sita: 6, saba: 7, nane: 8, tisa: 9,
+  kumi: 10, ishirini: 20, thelathini: 30, arobaini: 40, hamsini: 50, sitini: 60, sabini: 70,
+  themanini: 80, tisini: 90, mia: 100, elfu: 1000,
+};
+
+function parseSpokenNumber(transcript: string, language: SpeechLanguage) {
+  const normalized = transcript.toLocaleLowerCase().replace(/,/g, '').trim().replace(/[.!?;:]+$/g, '');
+  if (/^\d+(?:\.\d+)?$/.test(normalized)) {
+    return Number(normalized);
+  }
+
+  const words = language === 'en-TZ' ? englishNumberWords : swahiliNumberWords;
+  const tokens = normalized.split(/\s+/).filter((word) => word && word !== 'and' && word !== 'na');
+  const values = tokens.map((word) => words[word]);
+  if (!values.length || values.some((value) => value === undefined)) {
+    return null;
+  }
+
+  let total = 0;
+  let current = 0;
+  for (let index = 0; index < values.length; index += 1) {
+    const value = values[index];
+    if (value === 100 || value === 1000) {
+      if (value === 100 && current >= 1000) {
+        total += current;
+        current = 0;
+      }
+
+      const nextValue = values[index + 1];
+      if (language === 'sw-TZ' && current === 0 && nextValue !== undefined && nextValue > 0 && nextValue < 10) {
+        current = value * nextValue;
+        index += 1;
+      } else if (value === 1000) {
+        total += (current || 1) * value;
+        current = 0;
+      } else {
+        current = (current || 1) * value;
+      }
+    } else {
+      current += value;
+    }
+  }
+  return total + current;
+}
+
+function parseSpokenQuantity(transcript: string, language: SpeechLanguage) {
+  const quantity = parseSpokenNumber(transcript, language);
+  return quantity !== null && Number.isInteger(quantity) && quantity > 0 ? quantity : null;
+}
 
 const newSaleRow = (): SaleItem => ({
   id: makeId(),
@@ -80,6 +145,7 @@ const navigation = [
   { label: 'Purchases', icon: Truck },
   { label: 'Inventory', icon: Boxes },
   { label: 'Reports', icon: FileText },
+  { label: 'AI Assistant', icon: Sparkles },
   { label: 'Platform', icon: BarChart3 },
   { label: 'Settings', icon: Settings },
 ] as const;
@@ -88,6 +154,7 @@ type Tab = (typeof navigation)[number]['label'];
 
 export default function App() {
   const [tab, setTab] = useState<Tab>('Overview');
+  const [subscriptionPlan, setSubscriptionPlan] = useState<Plan>('gold');
   const [products, setProducts] = useState<Product[]>(initialProducts);
   const [sales, setSales] = useState<SaleRecord[]>(initialSales);
   const [purchases, setPurchases] = useState<PurchaseRecord[]>([]);
@@ -95,6 +162,8 @@ export default function App() {
   const [purchaseRows, setPurchaseRows] = useState<PurchaseItem[]>([newPurchaseRow()]);
   const [notice, setNotice] = useState('');
   const [currencyCode, setCurrencyCode] = useState<CurrencyCode>('TZS');
+  const [speechLanguage, setSpeechLanguage] = useState<SpeechLanguage>('en-TZ');
+  const [aiConfigured] = useState(import.meta.env.VITE_AI_ASSISTANT_ENABLED === 'true');
   const [businesses, setBusinesses] = useState<BusinessRecord[]>(initialBusinesses);
   const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin');
   const [authLoading, setAuthLoading] = useState(false);
@@ -105,13 +174,13 @@ export default function App() {
     password: '',
     businessName: '',
     industry: 'Retail',
-    plan: 'starter' as Plan,
+    plan: 'gold' as Plan,
   });
   const [businessForm, setBusinessForm] = useState({
     name: '',
     industry: 'Retail',
     ownerEmail: '',
-    plan: 'starter' as Plan,
+    plan: 'gold' as Plan,
   });
 
   const money = useMemo(
@@ -235,12 +304,12 @@ export default function App() {
       ownerEmail: businessForm.ownerEmail.trim(),
       plan: businessForm.plan,
       status: 'Trial',
-      monthlyRevenue: planRevenueMap[businessForm.plan],
-      users: businessForm.plan === 'starter' ? 3 : businessForm.plan === 'pro' ? 8 : 15,
+      monthlyRevenue: planMonthlyPriceMap[businessForm.plan],
+      users: businessForm.plan === 'gold' ? 3 : 8,
     };
 
     setBusinesses((previous) => [record, ...previous]);
-    setBusinessForm({ name: '', industry: 'Retail', ownerEmail: '', plan: 'starter' });
+    setBusinessForm({ name: '', industry: 'Retail', ownerEmail: '', plan: 'gold' });
     setNotice(`Welcome ${record.name}! Their trial workspace is now active.`);
   };
 
@@ -256,12 +325,19 @@ export default function App() {
           industry: authForm.industry,
           plan: authForm.plan,
         });
+        setSubscriptionPlan(result.plan);
         setNotice(result.message || 'Business account created.');
+        if (result.demo) {
+          setSignedIn(true);
+        }
       } else {
         const result = await signInBusinessOwner({
           email: authForm.email,
           password: authForm.password,
         });
+        if (result.plan) {
+          setSubscriptionPlan(result.plan);
+        }
         setNotice(result.message || 'Logged in successfully.');
         setSignedIn(true);
       }
@@ -341,25 +417,35 @@ export default function App() {
               <div className="space-y-3">
                 {authMode === 'signup' && (
                   <>
-                    <label className="block space-y-1">
-                      <span className="text-sm font-medium text-slate-600">Full name</span>
-                      <input
-                        className={field}
+                    <div className="space-y-1">
+                      <label htmlFor="signup-full-name" className="block text-sm font-medium text-slate-600">Full name</label>
+                      <SpeechTextInput
+                        id="signup-full-name"
                         value={authForm.fullName}
-                        onChange={(event) => setAuthForm((prev) => ({ ...prev, fullName: event.target.value }))}
+                        onChange={(value) => setAuthForm((prev) => ({ ...prev, fullName: value }))}
+                        enabled={authForm.plan === 'gold'}
+                        language={speechLanguage}
+                        inputClassName={field}
                         placeholder="John Mwaruwa"
+                        ariaLabel="Full name"
+                        onError={setNotice}
                       />
-                    </label>
+                    </div>
 
-                    <label className="block space-y-1">
-                      <span className="text-sm font-medium text-slate-600">Business name</span>
-                      <input
-                        className={field}
+                    <div className="space-y-1">
+                      <label htmlFor="signup-business-name" className="block text-sm font-medium text-slate-600">Business name</label>
+                      <SpeechTextInput
+                        id="signup-business-name"
                         value={authForm.businessName}
-                        onChange={(event) => setAuthForm((prev) => ({ ...prev, businessName: event.target.value }))}
+                        onChange={(value) => setAuthForm((prev) => ({ ...prev, businessName: value }))}
+                        enabled={authForm.plan === 'gold'}
+                        language={speechLanguage}
+                        inputClassName={field}
                         placeholder="Juma Traders"
+                        ariaLabel="Business name"
+                        onError={setNotice}
                       />
-                    </label>
+                    </div>
 
                     <label className="block space-y-1">
                       <span className="text-sm font-medium text-slate-600">Industry</span>
@@ -401,18 +487,20 @@ export default function App() {
                 </label>
 
                 {authMode === 'signup' && (
-                  <label className="block space-y-1">
-                    <span className="text-sm font-medium text-slate-600">Plan</span>
-                    <select
-                      className={field}
-                      value={authForm.plan}
-                      onChange={(event) => setAuthForm((prev) => ({ ...prev, plan: event.target.value as Plan }))}
-                    >
-                      <option value="starter">Starter</option>
-                      <option value="pro">Pro</option>
-                      <option value="scale">Scale</option>
-                    </select>
-                  </label>
+                  <>
+                    <label className="block space-y-1">
+                      <span className="text-sm font-medium text-slate-600">Plan</span>
+                      <select
+                        className={field}
+                        value={authForm.plan}
+                        onChange={(event) => setAuthForm((prev) => ({ ...prev, plan: event.target.value as Plan }))}
+                      >
+                        <option value="gold">Gold - TZS 10,000/month (Speech-to-text)</option>
+                        <option value="tanzanite">Tanzanite - TZS 15,000/month (AI assistant)</option>
+                      </select>
+                    </label>
+                    <p className="text-xs text-slate-500">Plan selection is available now; payment checkout is not connected yet.</p>
+                  </>
                 )}
 
                 {notice && (
@@ -450,7 +538,9 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-2">
-            <span className="hidden rounded-full bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-800 sm:inline-flex">OWNER · DEMO</span>
+            <span className="hidden rounded-full bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-800 sm:inline-flex">
+              OWNER · DEMO · {PLAN_DETAILS[subscriptionPlan].name.toUpperCase()}
+            </span>
             <button onClick={handleSignOut} className="icon-button" aria-label="Logout">
               <LogOut size={17} />
               Sign out
@@ -477,7 +567,9 @@ export default function App() {
           <aside className={`${card} sticky top-[86px] !p-3`}>
             <div className="mb-3 px-3 pt-2 text-[11px] font-bold uppercase tracking-[.18em] text-slate-400">Workspace</div>
             <nav className="grid grid-cols-2 gap-1.5 lg:grid-cols-1">
-              {navigation.map(({ label, icon: Icon }) => (
+              {navigation
+                .filter(({ label }) => label !== 'AI Assistant' || subscriptionPlan === 'tanzanite')
+                .map(({ label, icon: Icon }) => (
                 <button key={label} onClick={() => setTab(label)} className={`nav-item ${tab === label ? 'nav-item-active' : ''}`}>
                   <Icon size={17} />
                   <span>{label}</span>
@@ -631,19 +723,46 @@ export default function App() {
                         <tr key={row.id}>
                           <td className="row-number">{index + 1}</td>
                           <td>
-                            <input
-                              className={field}
+                            <SpeechTextInput
+                              id={`sale-product-${row.id}`}
                               value={row.productName}
-                              onChange={(event) => updateSale(row.id, 'productName', event.target.value)}
+                              onChange={(value) => updateSale(row.id, 'productName', value)}
+                              enabled={subscriptionPlan === 'gold'}
+                              language={speechLanguage}
+                              inputClassName={field}
                               placeholder="Type product name"
+                              ariaLabel="Sale product name"
                               list={`inventory-products-${row.id}`}
+                              onError={setNotice}
                             />
                             <datalist id={`inventory-products-${row.id}`}>
                               {products.map((product) => (<option key={product.id} value={product.name} />))}
                             </datalist>
                           </td>
                           <td><input className={field} value={row.code} readOnly placeholder="Auto-filled" /></td>
-                          <td><input className={`${field} numeric-field`} type="number" min="1" value={row.quantity} onChange={(event) => updateSale(row.id, 'quantity', Number(event.target.value))} /></td>
+                          <td>
+                            <SpeechTextInput
+                              id={`sale-quantity-${row.id}`}
+                              type="number"
+                              min={1}
+                              value={String(row.quantity)}
+                              onChange={(value) => updateSale(row.id, 'quantity', Number(value))}
+                              onTranscript={(transcript) => {
+                                const quantity = parseSpokenQuantity(transcript, speechLanguage);
+                                if (quantity === null) {
+                                  setNotice('Could not recognize a positive whole-number quantity. Try a number such as “2” or “two”.');
+                                  return;
+                                }
+                                setNotice('');
+                                updateSale(row.id, 'quantity', quantity);
+                              }}
+                              enabled={subscriptionPlan === 'gold'}
+                              language={speechLanguage}
+                              inputClassName={`${field} numeric-field`}
+                              ariaLabel="Sale quantity"
+                              onError={setNotice}
+                            />
+                          </td>
                           <td><input className={`${field} numeric-field`} type="number" min="0" value={row.unitPrice} onChange={(event) => updateSale(row.id, 'unitPrice', Number(event.target.value))} /></td>
                           <td className="amount-cell">{money.format(row.total)}</td>
                           <td><input className={field} value={row.notes} onChange={(event) => updateSale(row.id, 'notes', event.target.value)} placeholder="Optional" /></td>
@@ -720,12 +839,70 @@ export default function App() {
                       {purchaseRows.map((row, index) => (
                         <tr key={row.id}>
                           <td className="row-number">{index + 1}</td>
-                          <td><input className={field} value={row.supplierName} onChange={(event) => updatePurchase(row.id, 'supplierName', event.target.value)} placeholder="Supplier" /></td>
-                          <td><input className={field} value={row.productName} onChange={(event) => updatePurchase(row.id, 'productName', event.target.value)} placeholder="Product name" /></td>
+                          <td>
+                            <SpeechTextInput
+                              id={`purchase-supplier-${row.id}`}
+                              value={row.supplierName}
+                              onChange={(value) => updatePurchase(row.id, 'supplierName', value)}
+                              enabled={subscriptionPlan === 'gold'}
+                              language={speechLanguage}
+                              inputClassName={field}
+                              placeholder="Supplier"
+                              ariaLabel="Purchase supplier"
+                              onError={setNotice}
+                            />
+                          </td>
+                          <td>
+                            <SpeechTextInput
+                              id={`purchase-product-${row.id}`}
+                              value={row.productName}
+                              onChange={(value) => updatePurchase(row.id, 'productName', value)}
+                              enabled={subscriptionPlan === 'gold'}
+                              language={speechLanguage}
+                              inputClassName={field}
+                              placeholder="Product name"
+                              ariaLabel="Purchase product name"
+                              onError={setNotice}
+                            />
+                          </td>
                           <td><input className={`${field} numeric-field`} type="number" min="1" value={row.quantity} onChange={(event) => updatePurchase(row.id, 'quantity', Number(event.target.value))} /></td>
-                          <td><input className={`${field} numeric-field`} type="number" min="0" value={row.unitCost} onChange={(event) => updatePurchase(row.id, 'unitCost', Number(event.target.value))} /></td>
+                          <td>
+                            <SpeechTextInput
+                              id={`purchase-unit-cost-${row.id}`}
+                              type="number"
+                              min={0}
+                              value={String(row.unitCost)}
+                              onChange={(value) => updatePurchase(row.id, 'unitCost', Number(value))}
+                              onTranscript={(transcript) => {
+                                const unitCost = parseSpokenNumber(transcript, speechLanguage);
+                                if (unitCost === null || !Number.isFinite(unitCost) || unitCost < 0) {
+                                  setNotice('Could not recognize a valid unit cost. Try a number such as “500” or “five hundred”.');
+                                  return;
+                                }
+                                setNotice('');
+                                updatePurchase(row.id, 'unitCost', unitCost);
+                              }}
+                              enabled={subscriptionPlan === 'gold'}
+                              language={speechLanguage}
+                              inputClassName={`${field} numeric-field`}
+                              ariaLabel="Purchase unit cost"
+                              onError={setNotice}
+                            />
+                          </td>
                           <td className="amount-cell">{money.format(row.total)}</td>
-                          <td><input className={field} value={row.notes} onChange={(event) => updatePurchase(row.id, 'notes', event.target.value)} placeholder="Optional" /></td>
+                          <td>
+                            <SpeechTextInput
+                              id={`purchase-notes-${row.id}`}
+                              value={row.notes}
+                              onChange={(value) => updatePurchase(row.id, 'notes', value)}
+                              enabled={subscriptionPlan === 'gold'}
+                              language={speechLanguage}
+                              inputClassName={field}
+                              placeholder="Optional"
+                              ariaLabel="Purchase notes"
+                              onError={setNotice}
+                            />
+                          </td>
                           <td>
                             <button className="remove-button" aria-label="Remove row" onClick={() => setPurchaseRows((rows) => rows.length > 1 ? rows.filter((item) => item.id !== row.id) : rows)}>
                               <Trash2 size={16} />
@@ -818,6 +995,10 @@ export default function App() {
               </section>
             )}
 
+            {tab === 'AI Assistant' && subscriptionPlan === 'tanzanite' && (
+              <AssistantPanel enabled={aiConfigured} />
+            )}
+
             {tab === 'Platform' && (
               <section className="space-y-5">
                 <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -841,10 +1022,20 @@ export default function App() {
                   <article className={card}>
                     <h3 className="mb-4 font-bold text-[#102b55]">New business onboarding</h3>
                     <div className="space-y-3">
-                      <label className="block space-y-1">
-                        <span className="text-sm font-medium text-slate-600">Business name</span>
-                        <input className={field} value={businessForm.name} onChange={(event) => setBusinessForm((prev) => ({ ...prev, name: event.target.value }))} placeholder="e.g. Juma Groceries" />
-                      </label>
+                      <div className="space-y-1">
+                        <label htmlFor="new-business-name" className="block text-sm font-medium text-slate-600">Business name</label>
+                        <SpeechTextInput
+                          id="new-business-name"
+                          value={businessForm.name}
+                          onChange={(value) => setBusinessForm((prev) => ({ ...prev, name: value }))}
+                          enabled={subscriptionPlan === 'gold'}
+                          language={speechLanguage}
+                          inputClassName={field}
+                          placeholder="e.g. Juma Groceries"
+                          ariaLabel="Business name"
+                          onError={setNotice}
+                        />
+                      </div>
 
                       <label className="block space-y-1">
                         <span className="text-sm font-medium text-slate-600">Industry</span>
@@ -865,9 +1056,8 @@ export default function App() {
                       <label className="block space-y-1">
                         <span className="text-sm font-medium text-slate-600">Plan</span>
                         <select className={field} value={businessForm.plan} onChange={(event) => setBusinessForm((prev) => ({ ...prev, plan: event.target.value as Plan }))}>
-                          <option value="starter">Starter</option>
-                          <option value="pro">Pro</option>
-                          <option value="scale">Scale</option>
+                          <option value="gold">Gold - TZS 10,000/month</option>
+                          <option value="tanzanite">Tanzanite - TZS 15,000/month</option>
                         </select>
                       </label>
 
@@ -896,7 +1086,7 @@ export default function App() {
                             <tr key={business.id}>
                               <td className="font-semibold text-[#102b55]">{business.name}</td>
                               <td>{business.industry}</td>
-                              <td>{business.plan}</td>
+                              <td>{PLAN_DETAILS[business.plan].name}</td>
                               <td><span className={business.status === 'Active' ? 'status-ok' : 'status-low'}>{business.status}</span></td>
                               <td>{money.format(business.monthlyRevenue)}</td>
                             </tr>
@@ -916,12 +1106,29 @@ export default function App() {
                   <h3 className="font-bold text-[#102b55]">Settings</h3>
                 </div>
 
+                <div className="mt-5 rounded-2xl border border-blue-100 bg-blue-50/60 p-4">
+                  <p className="text-sm font-semibold text-[#102b55]">Current subscription</p>
+                  <p className="mt-1 text-sm text-slate-700">
+                    {PLAN_DETAILS[subscriptionPlan].name} · TZS {PLAN_DETAILS[subscriptionPlan].monthlyPrice.toLocaleString('en-TZ')}/month
+                  </p>
+                  <p className="mt-1 text-xs text-slate-500">{PLAN_DETAILS[subscriptionPlan].feature}</p>
+                  <p className="mt-2 text-xs text-slate-500">Checkout is not connected yet. Selecting a plan does not charge a payment.</p>
+                </div>
+
                 <div className="mt-5 grid gap-4 sm:grid-cols-2 max-w-xl">
                   <label className="space-y-2">
                     <span className="text-sm font-medium text-slate-600">Language</span>
                     <select className={field} defaultValue="English">
                       <option value="English">English</option>
                       <option value="Swahili">Swahili</option>
+                    </select>
+                  </label>
+
+                  <label className="space-y-2">
+                    <span className="text-sm font-medium text-slate-600">Dictation language</span>
+                    <select className={field} value={speechLanguage} onChange={(event) => setSpeechLanguage(event.target.value as SpeechLanguage)}>
+                      <option value="en-TZ">English (Tanzania)</option>
+                      <option value="sw-TZ">Kiswahili (Tanzania)</option>
                     </select>
                   </label>
 
@@ -933,6 +1140,10 @@ export default function App() {
                     </select>
                   </label>
                 </div>
+
+                <p className="mt-4 text-sm text-slate-500">
+                  Dictation requires microphone permission and a supported browser. Audio may be processed by your browser&apos;s speech recognition service.
+                </p>
 
                 <p className="mt-4 text-sm text-slate-500">
                   Platform admin configuration, payment connectors, and Supabase tenant auth can be added here next.

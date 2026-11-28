@@ -1,6 +1,6 @@
 import { supabase } from './supabase';
 
-export type PlanTier = 'starter' | 'pro' | 'scale';
+export type PlanTier = 'gold' | 'tanzanite';
 
 export async function signUpBusinessOwner({
   fullName,
@@ -20,6 +20,7 @@ export async function signUpBusinessOwner({
   if (!supabase) {
     return {
       demo: true,
+      plan,
       message: 'Supabase is not configured yet. This is demo-only onboarding.',
     };
   }
@@ -57,6 +58,7 @@ export async function signUpBusinessOwner({
 
   return {
     demo: false,
+    plan,
     message: 'Your business account was created successfully.',
   };
 }
@@ -65,18 +67,36 @@ export async function signInBusinessOwner({ email, password }: { email: string; 
   if (!supabase) {
     return {
       demo: true,
+      plan: null,
       message: 'Supabase is not configured yet. Demo mode only.',
     };
   }
 
-  const { error } = await supabase.auth.signInWithPassword({ email, password });
+  const { data: authData, error: signInError } = await supabase.auth.signInWithPassword({ email, password });
 
-  if (error) {
-    throw error;
+  if (signInError) {
+    throw signInError;
+  }
+  if (!authData.user) {
+    throw new Error('No user was returned during sign-in.');
+  }
+
+  const { data: business, error: planError } = await supabase
+    .from('businesses')
+    .select('plan')
+    .eq('owner_profile_id', authData.user.id)
+    .maybeSingle();
+
+  if (planError) {
+    throw planError;
+  }
+  if (!business || (business.plan !== 'gold' && business.plan !== 'tanzanite')) {
+    throw new Error('No Gold or Tanzanite subscription was found for this account.');
   }
 
   return {
     demo: false,
+    plan: business.plan,
     message: 'Signed in successfully.',
   };
 }
