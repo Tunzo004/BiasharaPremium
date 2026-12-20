@@ -1,4 +1,4 @@
-# BiasharaPro
+# BiasharaPremium
 
 BiasharaPro is a multi-tenant business management platform for retail shops, supermarkets, hardware stores, boutiques, pharmacies, wholesale businesses, restaurants, and service businesses.
 
